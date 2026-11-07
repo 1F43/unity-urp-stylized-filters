@@ -1,10 +1,10 @@
-// Runs one full-screen material on a camera after URP post-processing.
+// Records enabled filters in camera order and shares frame inputs between them.
 
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.RenderGraphModule;
-using UnityEngine.Rendering.RenderGraphModule.Util;
 using UnityEngine.Rendering.Universal;
 
 namespace StylizedFilters
@@ -12,47 +12,74 @@ namespace StylizedFilters
     public sealed class FilterStack : ScriptableRenderPass, IDisposable
     {
         private readonly Camera camera;
-        private readonly Material material;
         private readonly UniversalAdditionalCameraData cameraData;
+        private readonly List<FilterInstance> instances = new();
+        private bool disposed;
 
-        public FilterStack(Camera camera, Material material)
+
+        public FilterStack(Camera camera)
         {
             if (camera == null) throw new ArgumentNullException(nameof(camera));
-            if (material == null) throw new ArgumentNullException(nameof(material));
-
             this.camera = camera;
-            this.material = material;
             cameraData = camera.GetUniversalAdditionalCameraData();
             renderPassEvent = RenderPassEvent.AfterRenderingPostProcessing;
             requiresIntermediateTexture = true;
-            RenderPipelineManager.beginCameraRendering += Enqueue;
+        }
+
+        public FilterInstance Add(CameraFilter filter)
+        {
+            if (disposed) throw new ObjectDisposedException(nameof(FilterStack));
+            if (filter == null) throw new ArgumentNullException(nameof(filter));
+            var instance = new FilterInstance(this, filter);
+            if (instances.Count == 0)
+                RenderPipelineManager.beginCameraRendering += Enqueue;
+            instances.Add(instance);
+            return instance;
+        }
+
+        internal void Remove(FilterInstance instance)
+        {
+            if (instances.Remove(instance) && instances.Count == 0)
+                RenderPipelineManager.beginCameraRendering -= Enqueue;
         }
 
         public void Dispose()
         {
-            RenderPipelineManager.beginCameraRendering -= Enqueue;
+            disposed = true;
+            while (instances.Count > 0)
+                instances[instances.Count - 1].Dispose();
         }
 
         private void Enqueue(ScriptableRenderContext context, Camera renderingCamera)
         {
-            if (renderingCamera == camera && cameraData && material)
-                cameraData.scriptableRenderer.EnqueuePass(this);
+            if (renderingCamera != camera) return;
+            bool active = false;
+            var inputs = ScriptableRenderPassInput.None;
+            foreach (var instance in instances)
+            {
+                if (!instance.Active) continue;
+                active = true;
+                inputs |= instance.Filter.RequiredInputs;
+            }
+            if (!active) return;
+            ConfigureInput(inputs);
+            cameraData.scriptableRenderer.EnqueuePass(this);
         }
 
         public override void RecordRenderGraph(RenderGraph graph, ContextContainer frameData)
         {
             var resources = frameData.Get<UniversalResourceData>();
-            if (resources.isActiveTargetBackBuffer || !material) return;
+            if (resources.isActiveTargetBackBuffer) return;
 
+            var context = new FilterContext(graph, frameData);
             var source = resources.activeColorTexture;
-            var descriptor = graph.GetTextureDesc(source);
-            descriptor.name = material.name;
-            descriptor.clearBuffer = false;
-            descriptor.msaaSamples = MSAASamples.None;
-            var target = graph.CreateTexture(descriptor);
-            var blit = new RenderGraphUtils.BlitMaterialParameters(source, target, material, 0);
-            graph.AddBlitPass(blit, material.name);
-            resources.cameraColor = target;
+            foreach (var instance in instances)
+            {
+                if (!instance.Active) continue;
+                context.Begin(instance, source);
+                source = instance.Filter.Render(context);
+            }
+            resources.cameraColor = source;
         }
     }
 }

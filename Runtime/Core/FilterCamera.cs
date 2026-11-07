@@ -1,4 +1,4 @@
-// Applies the cartoon material while the camera is enabled.
+// Starts the camera stack with a cartoon filter.
 
 using UnityEngine;
 
@@ -8,18 +8,19 @@ namespace StylizedFilters
     [DisallowMultipleComponent]
     public sealed class FilterCamera : MonoBehaviour
     {
-        private FilterStack stack;
+        public FilterStack Stack { get; private set; }
 
         private void OnEnable()
         {
-            var cartoon = Resources.Load<Material>("StylizedFilters/CartoonMaterial");
-            if (cartoon) stack = new FilterStack(GetComponent<Camera>(), cartoon);
+            Stack = new FilterStack(GetComponent<Camera>());
+            var cartoon = Resources.Load<MaterialFilter>("StylizedFilters/Cartoon");
+            if (cartoon) Stack.Add(cartoon);
         }
 
         private void OnDisable()
         {
-            stack?.Dispose();
-            stack = null;
+            Stack?.Dispose();
+            Stack = null;
         }
     }
 }
