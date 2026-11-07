@@ -1,5 +1,6 @@
-// Starts the camera stack with a cartoon filter.
+// Applies an ordered list of filter assets to a camera without a game-specific controller.
 
+using System;
 using UnityEngine;
 
 namespace StylizedFilters
@@ -8,13 +9,21 @@ namespace StylizedFilters
     [DisallowMultipleComponent]
     public sealed class FilterCamera : MonoBehaviour
     {
+        [SerializeField] private CameraFilter[] filters = Array.Empty<CameraFilter>();
+
         public FilterStack Stack { get; private set; }
+
+        private void Reset()
+        {
+            var cartoon = Resources.Load<MaterialFilter>("StylizedFilters/Cartoon");
+            if (cartoon) filters = new CameraFilter[] { cartoon };
+        }
 
         private void OnEnable()
         {
             Stack = new FilterStack(GetComponent<Camera>());
-            var cartoon = Resources.Load<MaterialFilter>("StylizedFilters/Cartoon");
-            if (cartoon) Stack.Add(cartoon);
+            foreach (var filter in filters)
+                if (filter != null) Stack.Add(filter);
         }
 
         private void OnDisable()
