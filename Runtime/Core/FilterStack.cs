@@ -26,14 +26,15 @@ namespace StylizedFilters
             requiresIntermediateTexture = true;
         }
 
-        public FilterInstance Add(CameraFilter filter)
+        public FilterInstance Add(CameraFilter filter, int order = 0)
         {
             if (disposed) throw new ObjectDisposedException(nameof(FilterStack));
             if (filter == null) throw new ArgumentNullException(nameof(filter));
-            var instance = new FilterInstance(this, filter);
+            var instance = new FilterInstance(this, filter, order);
             if (instances.Count == 0)
                 RenderPipelineManager.beginCameraRendering += Enqueue;
-            instances.Add(instance);
+            int index = instances.FindIndex(other => other.Order > order);
+            instances.Insert(index < 0 ? instances.Count : index, instance);
             return instance;
         }
 

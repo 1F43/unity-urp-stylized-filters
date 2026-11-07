@@ -30,6 +30,7 @@ namespace StylizedFilters
             Source = source;
             Properties = instance.Properties;
             inputs = instance.Filter.RequiredInputs;
+            instance.Prepare();
             Properties.SetFloat(Weight, Mathf.Clamp01(instance.Weight));
         }
 
