@@ -14,3 +14,5 @@ MonoBehaviour:
   m_EditorClassIdentifier: StylizedFilters::StylizedFilters.MaterialFilter
   weight: 1
   material: {fileID: 2100000, guid: ffaab04a146b8bf5709141cb4419b78a, type: 2}
+  depth: 1
+  normals: 1
