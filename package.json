@@ -2,7 +2,7 @@
   "name": "com.stylized-filters.unity-urp",
   "version": "0.1.0",
   "displayName": "Unity URP Stylized Filters",
-  "description": "Stackable camera filters for the Universal Render Pipeline.",
+  "description": "Stackable camera filters and surface-aware strokes for the Universal Render Pipeline.",
   "unity": "6000.7",
   "dependencies": {
     "com.unity.render-pipelines.universal": "17.7.0"
