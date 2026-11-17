@@ -16,6 +16,7 @@ namespace StylizedFilters
         private readonly List<FilterInstance> instances = new();
         private bool disposed;
 
+        public ISurfaceProvider Surfaces { get; set; } = new ShaderSurfaceProvider();
 
         public FilterStack(Camera camera)
         {
@@ -72,7 +73,7 @@ namespace StylizedFilters
             var resources = frameData.Get<UniversalResourceData>();
             if (resources.isActiveTargetBackBuffer) return;
 
-            var context = new FilterContext(graph, frameData);
+            var context = new FilterContext(graph, frameData, Surfaces);
             var source = resources.activeColorTexture;
             foreach (var instance in instances)
             {

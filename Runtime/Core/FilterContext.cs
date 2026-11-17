@@ -11,13 +11,17 @@ namespace StylizedFilters
 {
     public sealed class FilterContext
     {
+        public static readonly int SurfaceTexture = Shader.PropertyToID("_StylizedFilterSurfaces");
         private static readonly int Weight = Shader.PropertyToID("_FilterWeight");
+        private readonly ISurfaceProvider provider;
+        private TextureHandle surfaces;
         private ScriptableRenderPassInput inputs;
 
-        internal FilterContext(RenderGraph graph, ContextContainer frame)
+        internal FilterContext(RenderGraph graph, ContextContainer frame, ISurfaceProvider provider)
         {
             Graph = graph;
             Frame = frame;
+            this.provider = provider;
         }
 
         public RenderGraph Graph { get; }
@@ -32,6 +36,13 @@ namespace StylizedFilters
             inputs = instance.Filter.RequiredInputs;
             instance.Prepare();
             Properties.SetFloat(Weight, Mathf.Clamp01(instance.Weight));
+        }
+
+        public TextureHandle Surfaces()
+        {
+            if (!surfaces.IsValid())
+                surfaces = provider.Record(Graph, Frame);
+            return surfaces;
         }
 
         public TextureHandle CreateTarget(string name, GraphicsFormat format = GraphicsFormat.None)
