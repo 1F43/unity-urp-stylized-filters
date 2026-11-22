@@ -24,38 +24,20 @@ Shader "Unity URP Stylized Filters/Cartoon"
             #pragma target 3.5
             #include "../Shaders/Filter.hlsl"
             #pragma multi_compile_fragment _ _GBUFFER_NORMALS_OCT
-            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
-            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareNormalsTexture.hlsl"
+            #include "../Shaders/SceneEdges.hlsl"
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _Ink;
                 float _Width, _Strength, _Bands, _BandStrength;
             CBUFFER_END
 
-            float EyeDistance(float2 uv)
-            {
-                float depth = SampleSceneDepth(uv);
-                return IsPerspectiveProjection() ? LinearEyeDepth(depth, _ZBufferParams) : LinearDepthToEyeDepth(depth);
-            }
-
-            float EdgeAt(float2 uv, float distance, float3 normal)
-            {
-                float gap = (EyeDistance(uv) - distance) / max(distance, 0.001);
-                float bend = 1 - saturate(dot(normal, SampleSceneNormals(uv)));
-                return max(smoothstep(0.012, 0.06, gap), 0.5 * smoothstep(0.2, 0.8, bend));
-            }
-
             float Outline(float2 uv, float3 source)
             {
-                float distance = EyeDistance(uv);
-                if (distance >= _ProjectionParams.z * 0.995) return 0;
-                float3 normal = SampleSceneNormals(uv);
-                float2 stepUV = _BlitTexture_TexelSize.xy * _Width;
-                float2 x = float2(stepUV.x, 0);
-                float2 y = float2(0, stepUV.y);
-                float horizontal = max(EdgeAt(uv + x, distance, normal), EdgeAt(uv - x, distance, normal));
-                float vertical = max(EdgeAt(uv + y, distance, normal), EdgeAt(uv - y, distance, normal));
-                return max(horizontal, vertical);
+                SceneEdges edges = MeasureEdges(uv, source, _Width);
+                if (edges.sky > 0) return 0;
+                float silhouette = smoothstep(0.009, 0.05, edges.silhouette) * edges.coherence;
+                float crease = smoothstep(0.005, 0.055, edges.crease) * edges.continuity;
+                return max(silhouette, max(0.55 * crease, 0.32 * edges.stroke));
             }
 
             float3 ApplyFilter(float2 uv, float3 source)
