@@ -15,6 +15,7 @@ Shader "Unity URP Stylized Filters/Cartoon"
         [IntRange] _Bands ("Shading levels", Range(3, 24)) = 5
         _BandStrength ("Shading strength", Range(0, 1)) = 0.75
         _Saturation ("Saturation", Range(0, 2)) = 1.08
+        _ColoredInk ("Colored outlines", Range(0, 1)) = 0.9
         _Shading ("Cartoon shading", Range(0, 1)) = 0.85
         _BrightnessBoost ("Brightness boost", Range(0, 1.5)) = 0.35
         _ShadowTint ("Shadow color", Color) = (0.21, 0.19, 0.29, 1)
@@ -30,7 +31,7 @@ Shader "Unity URP Stylized Filters/Cartoon"
             float _Width, _Range, _Strength, _DepthThreshold;
             float _CreaseStrength, _DetailStrength, _Smoothing;
             float _Bands, _BandStrength, _Saturation, _Grain, _BrightnessBoost;
-            float _Shading, _NightAmount;
+            float _Shading, _ColoredInk, _NightAmount;
             float4 _SurfaceStrengths;
         CBUFFER_END
         ENDHLSL

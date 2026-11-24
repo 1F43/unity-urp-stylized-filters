@@ -36,6 +36,7 @@ Material:
     - _BandStrength: 0.75
     - _Saturation: 1.08
     - _Grain: 0.006
+    - _ColoredInk: 0.9
     - _Shading: 0.85
     - _BrightnessBoost: 0.35
     m_Colors:
