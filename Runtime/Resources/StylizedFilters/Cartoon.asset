@@ -9,10 +9,12 @@ MonoBehaviour:
   m_GameObject: {fileID: 0}
   m_Enabled: 1
   m_EditorHideFlags: 0
-  m_Script: {fileID: 11500000, guid: 2c25bf751c3149668bd4dc9f337c1be4, type: 3}
+  m_Script: {fileID: 11500000, guid: 3256de90c1c34e0db60a4bbe7e5db565, type: 3}
   m_Name: Cartoon
-  m_EditorClassIdentifier: StylizedFilters::StylizedFilters.MaterialFilter
+  m_EditorClassIdentifier: StylizedFilters::StylizedFilters.CartoonFilter
   weight: 1
   material: {fileID: 2100000, guid: ffaab04a146b8bf5709141cb4419b78a, type: 2}
-  depth: 1
-  normals: 1
+  directionalStrength: 1
+  clusteredStrength: 1
+  simplifiedStrength: 1
+  fluidStrength: 1

@@ -1,19 +1,40 @@
-// Combines ink contours with broad bands of light while keeping the scene colors.
+// Applies stylized shading and outlines to the camera image.
 
 Shader "Unity URP Stylized Filters/Cartoon"
 {
     Properties
     {
         _Ink ("Outline color", Color) = (0.061, 0.048, 0.115, 1)
-        _Width ("Outline width", Range(0.5, 3)) = 1
-        _Strength ("Outline strength", Range(0, 1)) = 0.65
-        [IntRange] _Bands ("Shading levels", Range(3, 12)) = 5
+        [IntRange] _Width ("Maximum outline width (pixels)", Range(1, 6)) = 2
+        _Range ("Outline range", Range(1, 1500)) = 220
+        _Strength ("Outline strength", Range(0, 1)) = 0.78
+        _DepthThreshold ("Silhouette threshold", Range(0.001, 0.15)) = 0.009
+        _CreaseStrength ("Surface lines", Range(0, 1)) = 0.55
+        _DetailStrength ("Detail lines", Range(0, 1)) = 0.32
+        _Smoothing ("Surface smoothing", Range(0, 1)) = 0.12
+        [IntRange] _Bands ("Shading levels", Range(3, 24)) = 5
         _BandStrength ("Shading strength", Range(0, 1)) = 0.75
-        _FilterWeight ("Amount", Range(0, 1)) = 1
+        _Saturation ("Saturation", Range(0, 2)) = 1.08
+        _Shading ("Cartoon shading", Range(0, 1)) = 0.85
+        _BrightnessBoost ("Brightness boost", Range(0, 1.5)) = 0.35
+        _ShadowTint ("Shadow color", Color) = (0.21, 0.19, 0.29, 1)
+        _Grain ("Paper grain", Range(0, 0.08)) = 0.006
     }
     SubShader
     {
         Tags { "RenderPipeline" = "UniversalPipeline" }
+        HLSLINCLUDE
+        #include "../Shaders/Filter.hlsl"
+        CBUFFER_START(UnityPerMaterial)
+            float4 _Ink, _ShadowTint;
+            float _Width, _Range, _Strength, _DepthThreshold;
+            float _CreaseStrength, _DetailStrength, _Smoothing;
+            float _Bands, _BandStrength, _Saturation, _Grain, _BrightnessBoost;
+            float _Shading, _NightAmount;
+            float4 _SurfaceStrengths;
+        CBUFFER_END
+        ENDHLSL
+
         Pass
         {
             Name "Cartoon"
@@ -22,33 +43,109 @@ Shader "Unity URP Stylized Filters/Cartoon"
             #pragma vertex Vert
             #pragma fragment FilterFragment
             #pragma target 3.5
-            #include "../Shaders/Filter.hlsl"
             #pragma multi_compile_fragment _ _GBUFFER_NORMALS_OCT
-            #include "../Shaders/SceneEdges.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
+            #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareNormalsTexture.hlsl"
+            #include "../Surfaces/SurfaceMask.hlsl"
 
-            CBUFFER_START(UnityPerMaterial)
-                float4 _Ink;
-                float _Width, _Strength, _Bands, _BandStrength;
-            CBUFFER_END
-
-            float Outline(float2 uv, float3 source)
+            float3 PaintedLight(float2 uv, float3 pigment)
             {
-                SceneEdges edges = MeasureEdges(uv, source, _Width);
-                if (edges.sky > 0) return 0;
-                float silhouette = smoothstep(0.009, 0.05, edges.silhouette) * edges.coherence;
-                float crease = smoothstep(0.005, 0.055, edges.crease) * edges.continuity;
-                return max(silhouette, max(0.55 * crease, 0.32 * edges.stroke));
+                float depth = SampleSceneDepth(uv);
+                float distance = IsPerspectiveProjection() ? LinearEyeDepth(depth, _ZBufferParams) : LinearDepthToEyeDepth(depth);
+                float fade = 1 - smoothstep(_Range * 0.22, _Range, distance);
+                if (fade <= 0 || distance >= _ProjectionParams.z * 0.995) return pigment;
+
+                float4 surface = SurfaceMask(uv);
+                float crown = saturate(surface.r - 2 * surface.g - surface.b);
+                float tuft = saturate(4 * surface.g) * (1 - surface.b);
+                float vegetation = saturate(crown + tuft);
+                float3 normal = SampleSceneNormals(uv);
+                float facing = dot(normal, _MainLightPosition.xyz);
+                float direct = smoothstep(-0.12, 0.62, facing);
+                float sun = saturate(Luminance(_MainLightColor.rgb) * 4) * (1 - _NightAmount);
+
+                // Use the exposure of the bough instead of lighting every leaf as a separate plane.
+                float value = Luminance(pigment);
+                float light = lerp(direct, smoothstep(0.22, 0.64, value), tuft);
+                light = lerp(light, smoothstep(0.28, 0.72, surface.a), crown);
+                float form = (light - 0.5) * sun * (1 - surface.b);
+                float shape = form * lerp(0.038, 0.092, crown);
+                float level = (value + shape) * _Bands;
+                float band = floor(level) + smoothstep(0.28, 0.72, frac(level));
+                float delta = (band - level) / _Bands + shape;
+                float amount = _Shading * fade * smoothstep(0.03, 0.24, value) * (1 - _NightAmount * 0.82);
+                float3 color = pigment + delta * _BandStrength * amount * (1 - 0.32 * tuft);
+
+                // Keep the cool darks, with yellow-green pigment on sunlit growth.
+                float green = smoothstep(0.01, 0.12, min(pigment.g - pigment.r + 0.04, pigment.g - pigment.b));
+                float lit = smoothstep(0.24, 0.64, value + form * 0.22);
+                float3 shade = float3(0.018, -0.03, 0.006);
+                float3 leaf = float3(0.058, 0.002, -0.028) * lerp(0.28, 1, crown);
+                color += lerp(shade, leaf, lit) * green * vegetation * amount * sun;
+                return max(0, color);
             }
+
+            float3 CartoonShade(float2 uv, float3 pigment, float grain)
+            {
+                [branch] if (_Shading > 0)
+                    pigment = PaintedLight(uv, pigment);
+                float tone = Luminance(pigment);
+
+                float shade = saturate(1 - tone);
+                float lift = smoothstep(0.025, 0.36, tone) * (1 - 0.62 * _NightAmount);
+                float3 tint = sqrt(_ShadowTint.rgb) * shade * shade * lift * 0.65;
+                float3 wash = pigment + tint * _BrightnessBoost;
+                wash += (pigment - tone) * (_Saturation - 1) * _Shading;
+                return max(0, wash + grain * _Grain * _Shading * lerp(1, 0.42, _NightAmount));
+            }
+
+            float PaperGrain(float2 uv)
+            {
+                float2 pixel = floor(uv * _BlitTexture_TexelSize.zw);
+                float3 p = frac(pixel.xyx * float3(0.1031, 0.1030, 0.0973));
+                p += dot(p, p.yzx + 33.33);
+                return frac((p.x + p.y) * p.z) - 0.5;
+            }
+
+            #include "Ink.hlsl"
 
             float3 ApplyFilter(float2 uv, float3 source)
             {
+                if (_Strength + _Shading + _BrightnessBoost <= 0)
+                    return source;
+
+                float grain = PaperGrain(uv);
                 float3 pigment = sqrt(max(0, source));
-                float level = Luminance(pigment) * _Bands;
-                float band = floor(level) + smoothstep(0.28, 0.72, frac(level));
-                float3 paint = max(0, pigment + (band - level) * _BandStrength / _Bands);
-                float coverage = _Strength * Outline(uv, source);
-                return lerp(paint * paint, _Ink.rgb, coverage);
+                float3 paint = pigment;
+                [branch] if (_Shading > 0)
+                {
+                    float2 r = _BlitTexture_TexelSize.xy;
+                    float3 mean = (FilterSource(uv - r).rgb + FilterSource(uv + r).rgb
+                                 + FilterSource(uv + float2(r.x, -r.y)).rgb
+                                 + FilterSource(uv + float2(-r.x, r.y)).rgb) * 0.25;
+                    float3 difference = source - mean;
+                    float smoothing = _Shading * _Smoothing / (1 + 42 * dot(difference, difference));
+                    paint = sqrt(max(0, lerp(paint * paint, mean, smoothing)));
+                }
+                if (_Shading + _BrightnessBoost > 0)
+                    paint = CartoonShade(uv, paint, grain);
+                [branch] if (_Strength > 0)
+                    paint = DrawInk(uv, paint);
+                return paint * paint;
             }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "SketchMask"
+            ZWrite Off ZTest Always Cull Off
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment SketchFragment
+            #pragma target 3.5
+            #pragma multi_compile_fragment _ _GBUFFER_NORMALS_OCT
+            #include "Sketch.hlsl"
             ENDHLSL
         }
     }

@@ -7,7 +7,7 @@ Material:
   m_CorrespondingSourceObject: {fileID: 0}
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
-  m_Name: CartoonMaterial
+  m_Name: Cartoon
   m_Shader: {fileID: 4800000, guid: 744b7f657e02ba0b5294a400fec6cd18, type: 3}
   m_Parent: {fileID: 0}
   m_ModifiedSerializedProperties: 0
@@ -25,6 +25,20 @@ Material:
     m_TexEnvs: []
     m_Ints: []
     m_Floats:
-    - _FilterWeight: 1
-    m_Colors: []
+    - _Width: 2
+    - _Range: 220
+    - _Strength: 0.78
+    - _DepthThreshold: 0.009
+    - _CreaseStrength: 0.55
+    - _DetailStrength: 0.32
+    - _Smoothing: 0.12
+    - _Bands: 5
+    - _BandStrength: 0.75
+    - _Saturation: 1.08
+    - _Grain: 0.006
+    - _Shading: 0.85
+    - _BrightnessBoost: 0.35
+    m_Colors:
+    - _Ink: {r: 0.061, g: 0.048, b: 0.115, a: 1}
+    - _ShadowTint: {r: 0.21, g: 0.19, b: 0.29, a: 1}
   m_BuildTextureStacks: []

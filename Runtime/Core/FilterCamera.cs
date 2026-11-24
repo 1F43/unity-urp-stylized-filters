@@ -13,12 +13,6 @@ namespace StylizedFilters
 
         public FilterStack Stack { get; private set; }
 
-        private void Reset()
-        {
-            var cartoon = Resources.Load<MaterialFilter>("StylizedFilters/Cartoon");
-            if (cartoon) filters = new CameraFilter[] { cartoon };
-        }
-
         private void OnEnable()
         {
             Stack = new FilterStack(GetComponent<Camera>());
