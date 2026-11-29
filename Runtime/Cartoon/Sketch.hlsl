@@ -26,6 +26,7 @@ float2 CornerGradient(float4 corners)
 }
 
 #include "Grass.hlsl"
+#include "FoliageSketch.hlsl"
 
 float4 SketchFragment(Varyings input) : SV_Target
 {
@@ -57,7 +58,15 @@ float4 SketchFragment(Varyings input) : SV_Target
     float2 nearby = saturate(surface.rg * (1 - surface.b) + a.rg * (1 - a.b) + b.rg * (1 - b.b)
         + c.rg * (1 - c.b) + d.rg * (1 - d.b));
 
-    if (edges.sky > 0)
+    if (surface.z == 0 && surface.x > 0)
+    {
+        float4 leaf = float4(LeafCoverage(a), LeafCoverage(b), LeafCoverage(c), LeafCoverage(d));
+        float pressure = StrokePressure(uv, sqrt(max(0, Luminance(source))), saturate(edges.contrast));
+        float4 foliage = CrownSketch(uv, surface, leaf, float4(a.a, b.a, c.a, d.a), edges, pressure, fade);
+        foliage.r *= _SurfaceStrengths.y;
+        return foliage;
+    }
+    else if (edges.sky > 0)
     {
         strength = edges.stroke * _DetailStrength * (1 - max(nearby.x, nearby.y));
         width = 0.08;
