@@ -25,6 +25,8 @@ float2 CornerGradient(float4 corners)
                   corners.z + corners.w - corners.x - corners.y);
 }
 
+#include "Bark.hlsl"
+#include "Water.hlsl"
 #include "Grass.hlsl"
 #include "FoliageSketch.hlsl"
 
@@ -58,13 +60,27 @@ float4 SketchFragment(Varyings input) : SV_Target
     float2 nearby = saturate(surface.rg * (1 - surface.b) + a.rg * (1 - a.b) + b.rg * (1 - b.b)
         + c.rg * (1 - c.b) + d.rg * (1 - d.b));
 
-    if (surface.z == 0 && surface.x > 0)
+    if (surface.z > 0.5)
+    {
+        WaterStrokes(surface, a, b, c, d, edges, strength, width);
+        material = 0.75;
+        distance = 40 * surface.w / max(0.001, 1 - surface.w);
+    }
+    else if (surface.z == 0 && surface.x > 0)
     {
         float4 leaf = float4(LeafCoverage(a), LeafCoverage(b), LeafCoverage(c), LeafCoverage(d));
         float pressure = StrokePressure(uv, sqrt(max(0, Luminance(source))), saturate(edges.contrast));
         float4 foliage = CrownSketch(uv, surface, leaf, float4(a.a, b.a, c.a, d.a), edges, pressure, fade);
         foliage.r *= _SurfaceStrengths.y;
         return foliage;
+    }
+    else if (surface.w > 0.5)
+    {
+        float support = BarkCoverage(a) + BarkCoverage(b) + BarkCoverage(c) + BarkCoverage(d);
+        float trunk = smoothstep(0.4, 1.96, support);
+        strength = silhouette * lerp(0.50, 1, trunk);
+        width = lerp(0.24, 1, depthWeight) * edges.coherence * lerp(0.13, 1, trunk);
+        material = 0.5;
     }
     else if (edges.sky > 0)
     {
@@ -87,13 +103,29 @@ float4 SketchFragment(Varyings input) : SV_Target
 
     if (surface.z < 0.5 && edges.sky == 0)
     {
+        bool wood = material == 0.5;
         float contrast = smoothstep(0.04, 0.64, edges.contrast);
         float pressure = StrokePressure(uv, sqrt(max(0, Luminance(source))), contrast);
         float contour = smoothstep(0.2, 0.9, silhouette);
         pressure = lerp(pressure, max(pressure, 0.68), contour);
         strength *= smoothstep(0.18, 0.57, pressure);
         width *= smoothstep(0.20, 0.90, pressure);
+
+        [branch] if (wood && edges.contrast > 0.035 && edges.alignment > 0.16)
+        {
+            float mark = BarkStroke(uv, edges);
+            mark *= edges.continuity * smoothstep(0.12, 0.52, pressure) * _DetailStrength * 1.7;
+            if (mark > strength)
+            {
+                strength = mark;
+                width = 0.29 * pressure;
+            }
+        }
     }
+    if (surface.z > 0.5)
+        fade = 1 - smoothstep(0.32 * _Range, _Range, distance);
+    if (material == 0.5) strength *= _SurfaceStrengths.z;
+    if (material == 0.75) strength *= _SurfaceStrengths.w;
     float perspective = rcp(1 + max(0, distance - 12) * 0.016);
     float moon = smoothstep(0.04, 0.18, -edges.detail) * strength * fade;
     return float4(strength * fade, width * perspective, moon, material);
