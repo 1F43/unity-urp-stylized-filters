@@ -25,12 +25,20 @@ float2 CornerGradient(float4 corners)
                   corners.z + corners.w - corners.x - corners.y);
 }
 
+#include "Grass.hlsl"
 
 float4 SketchFragment(Varyings input) : SV_Target
 {
     UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
     float2 uv = input.texcoord;
     float4 surface = SurfaceMask(uv);
+    [branch] if (surface.z == 0 && surface.y > 0)
+    {
+        float4 grass = GrassSketch(uv, surface);
+        grass.b *= _SurfaceStrengths.x;
+        return grass;
+    }
+
     float3 source = FilterSource(uv).rgb;
     SceneEdges edges = MeasureEdges(uv, source, 1);
     float fade = 1 - smoothstep(0.32 * _Range, _Range, edges.distance);
