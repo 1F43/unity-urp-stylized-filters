@@ -1,5 +1,6 @@
-// Draws opaque and transparent passes into the same depth-tested surface mask.
+// Draws registered passes and detected meshes into the same depth-tested surface mask.
 
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
@@ -11,18 +12,24 @@ namespace StylizedFilters
 {
     public sealed class ShaderSurfaceProvider : ISurfaceProvider
     {
-        private readonly ShaderTagId[] opaque, transparent;
+        private readonly SurfaceIndex index;
+        private SurfaceDraws fallback;
+
+        public SurfaceRegistry Registry { get; }
 
         private sealed class MaskData
         {
             public RendererListHandle Opaque;
             public RendererListHandle Transparent;
+            public Camera Camera;
+            public SurfaceDraws Fallback;
+            public List<SurfaceIndex.Draw> Draws;
         }
 
         public ShaderSurfaceProvider(string opaquePass = "FilterSurface", string transparentPass = "FilterWater")
         {
-            opaque = new[] { new ShaderTagId(opaquePass) };
-            transparent = new[] { new ShaderTagId(transparentPass) };
+            Registry = new SurfaceRegistry(opaquePass, transparentPass);
+            index = new SurfaceIndex(Registry);
         }
 
         public TextureHandle Record(RenderGraph graph, ContextContainer frame)
@@ -38,12 +45,16 @@ namespace StylizedFilters
             var culling = frame.Get<UniversalRenderingData>().cullResults;
             var camera = frame.Get<UniversalCameraData>().camera;
             using var builder = graph.AddRasterRenderPass<MaskData>(desc.name, out var data);
-            data.Opaque = graph.CreateRendererList(new RendererListDesc(opaque, culling, camera)
+            data.Draws = index.Update();
+            data.Camera = camera;
+            if (data.Draws.Count > 0) fallback ??= new SurfaceDraws();
+            data.Fallback = fallback;
+            data.Opaque = graph.CreateRendererList(new RendererListDesc(Registry.Opaque, culling, camera)
             {
                 renderQueueRange = RenderQueueRange.opaque,
                 sortingCriteria = SortingCriteria.CommonOpaque
             });
-            data.Transparent = graph.CreateRendererList(new RendererListDesc(transparent, culling, camera)
+            data.Transparent = graph.CreateRendererList(new RendererListDesc(Registry.Transparent, culling, camera)
             {
                 renderQueueRange = RenderQueueRange.transparent,
                 sortingCriteria = SortingCriteria.CommonTransparent
@@ -56,7 +67,11 @@ namespace StylizedFilters
             builder.SetRenderFunc(static (MaskData pass, RasterGraphContext context) =>
             {
                 context.cmd.DrawRendererList(pass.Opaque);
+                if (pass.Draws.Count > 0)
+                    pass.Fallback.Draw(context.cmd, pass.Camera, pass.Draws, false);
                 context.cmd.DrawRendererList(pass.Transparent);
+                if (pass.Draws.Count > 0)
+                    pass.Fallback.Draw(context.cmd, pass.Camera, pass.Draws, true);
             });
             return mask;
         }
