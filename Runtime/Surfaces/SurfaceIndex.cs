@@ -31,12 +31,14 @@ namespace StylizedFilters
         {
             public readonly bool NativePass;
             public readonly DrawingBehavior? Registered;
+            public readonly DrawingBehavior? Hint;
 
             public MaterialInfo(SurfaceRegistry registry, Material material)
             {
                 var shader = material.shader;
                 NativePass = !shader || registry.HasMask(shader);
                 Registered = !NativePass && registry.TryMaterial(material, shader, out var behavior) ? behavior : null;
+                Hint = NativePass || Registered.HasValue ? null : MaterialHint(material);
             }
         }
 
@@ -47,6 +49,7 @@ namespace StylizedFilters
         private readonly List<Material> materials = new();
         private readonly Dictionary<Material, MaterialInfo> hints = new();
         private readonly SurfaceRegistry registry;
+        private readonly int waterLayer = LayerMask.NameToLayer("Water");
         private readonly List<Draw> current = new(), discovered = new();
         private int scene, root, rendererIndex, count, version = -1, lastFrame = -1;
         private float nextScan;
@@ -131,6 +134,9 @@ namespace StylizedFilters
 
                 DrawingBehavior? behavior = registry.TryRenderer(renderer, slot, out var assigned)
                     ? assigned : info.Registered;
+                behavior ??= registry.Detect(renderer, slot, material);
+                if (!behavior.HasValue)
+                    behavior = renderer.gameObject.layer == waterLayer ? DrawingBehavior.Fluid : info.Hint;
                 if (!behavior.HasValue || behavior == DrawingBehavior.Standard) continue;
                 if (!mesh)
                 {
@@ -180,6 +186,19 @@ namespace StylizedFilters
             }
             scanning = false;
             nextScan = Time.unscaledTime + 1;
+        }
+
+        private static DrawingBehavior? MaterialHint(Material material)
+        {
+            if (material.HasProperty("_WaveSpeed") && (material.HasProperty("_WaveHeight") ||
+                material.HasProperty("_FoamStrength"))) return DrawingBehavior.Fluid;
+            switch (material.GetTag("RenderType", false, ""))
+            {
+                case "Grass": case "GrassBillboard": return DrawingBehavior.Directional;
+                case "TreeLeaf": case "TreeTransparentCutout": return DrawingBehavior.Clustered;
+                case "TreeBark": return DrawingBehavior.Simplified;
+            }
+            return material.renderQueue >= (int)RenderQueue.Transparent ? DrawingBehavior.Standard : null;
         }
 
         private static int Compare(Draw a, Draw b)

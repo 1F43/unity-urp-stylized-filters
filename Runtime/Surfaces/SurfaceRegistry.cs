@@ -17,12 +17,16 @@ namespace StylizedFilters
         Fluid         // Follow flowing detail and transparent depth.
     }
 
+    // Return null to let the next detector or the built-in classifier decide.
+    public delegate DrawingBehavior? SurfaceDetector(Renderer renderer, int submesh, Material material);
+
     public sealed class SurfaceRegistry
     {
         private readonly Dictionary<(Renderer, int), DrawingBehavior> renderers = new();
         private readonly Dictionary<Material, DrawingBehavior> materials = new();
         private readonly Dictionary<Shader, DrawingBehavior> shaders = new();
         private readonly Dictionary<Shader, bool> native = new();
+        private readonly List<SurfaceDetector> detectors = new();
         private static readonly ShaderTagId LightMode = new("LightMode");
         internal ShaderTagId[] Opaque;
         internal ShaderTagId[] Transparent;
@@ -32,6 +36,29 @@ namespace StylizedFilters
         {
             Opaque = new[] { new ShaderTagId(opaque) };
             Transparent = new[] { new ShaderTagId(transparent) };
+        }
+
+        public void Register(SurfaceDetector detector)
+        {
+            if (detector == null) throw new ArgumentNullException(nameof(detector));
+            if (detectors.Contains(detector)) return;
+            detectors.Add(detector);
+            Version++;
+        }
+
+        public void Unregister(SurfaceDetector detector)
+        {
+            if (detectors.Remove(detector)) Version++;
+        }
+
+        internal DrawingBehavior? Detect(Renderer renderer, int slot, Material material)
+        {
+            for (int i = 0; i < detectors.Count; i++)
+            {
+                var result = detectors[i](renderer, slot, material);
+                if (result.HasValue) return result;
+            }
+            return null;
         }
 
         public void Register(Renderer renderer, DrawingBehavior behavior, int submesh = -1)
