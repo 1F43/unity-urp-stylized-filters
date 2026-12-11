@@ -48,6 +48,8 @@ namespace StylizedFilters
         private readonly List<Renderer> renderers = new();
         private readonly List<Material> materials = new();
         private readonly Dictionary<Material, MaterialInfo> hints = new();
+        private readonly Dictionary<(Mesh, int), DrawingBehavior> geometry = new();
+        private readonly List<(Mesh, int)> removed = new();
         private readonly SurfaceRegistry registry;
         private readonly int waterLayer = LayerMask.NameToLayer("Water");
         private readonly List<Draw> current = new(), discovered = new();
@@ -137,7 +139,7 @@ namespace StylizedFilters
                 behavior ??= registry.Detect(renderer, slot, material);
                 if (!behavior.HasValue)
                     behavior = renderer.gameObject.layer == waterLayer ? DrawingBehavior.Fluid : info.Hint;
-                if (!behavior.HasValue || behavior == DrawingBehavior.Standard) continue;
+                if (behavior == DrawingBehavior.Standard) continue;
                 if (!mesh)
                 {
                     mesh = renderer is SkinnedMeshRenderer skin ? skin.sharedMesh :
@@ -145,8 +147,17 @@ namespace StylizedFilters
                     if (!mesh) return;
                 }
                 if (slot >= mesh.subMeshCount) break;
-                Record(new Draw(renderer, mesh, slot, behavior.Value));
+                behavior ??= Detect(mesh, slot);
+                if (behavior != DrawingBehavior.Standard)
+                    Record(new Draw(renderer, mesh, slot, behavior.Value));
             }
+        }
+
+        private DrawingBehavior Detect(Mesh mesh, int slot)
+        {
+            if (!geometry.TryGetValue((mesh, slot), out var behavior))
+                geometry[(mesh, slot)] = behavior = MeshSurfaceDetector.Detect(mesh, slot);
+            return behavior;
         }
 
         // Keep discovery order separate from batch order so unchanged scans can skip sorting.
@@ -186,6 +197,7 @@ namespace StylizedFilters
             }
             scanning = false;
             nextScan = Time.unscaledTime + 1;
+            PruneMeshes();
         }
 
         private static DrawingBehavior? MaterialHint(Material material)
@@ -199,6 +211,14 @@ namespace StylizedFilters
                 case "TreeBark": return DrawingBehavior.Simplified;
             }
             return material.renderQueue >= (int)RenderQueue.Transparent ? DrawingBehavior.Standard : null;
+        }
+
+        private void PruneMeshes()
+        {
+            removed.Clear();
+            foreach (var key in geometry.Keys)
+                if (!key.Item1) removed.Add(key);
+            foreach (var key in removed) geometry.Remove(key);
         }
 
         private static int Compare(Draw a, Draw b)
