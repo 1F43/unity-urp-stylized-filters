@@ -5,7 +5,8 @@
   "description": "Stackable camera filters and surface-aware strokes for the Universal Render Pipeline.",
   "unity": "6000.7",
   "dependencies": {
-    "com.unity.render-pipelines.universal": "17.7.0"
+    "com.unity.render-pipelines.universal": "17.7.0",
+    "com.unity.burst": "2.0.0"
   },
   "keywords": [
     "urp",

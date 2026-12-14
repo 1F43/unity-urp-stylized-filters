@@ -1,11 +1,13 @@
 // Samples triangle shape and distribution once per shared submesh without copying vertex buffers.
 
+using Unity.Burst;
 using Unity.Collections;
 using UnityEngine;
 using UnityEngine.Rendering;
 
 namespace StylizedFilters
 {
+    [BurstCompile]
     public static class MeshSurfaceDetector
     {
         private const int Samples = 64;
@@ -63,6 +65,7 @@ namespace StylizedFilters
 
         private enum Shape { Other, Blades, Leaves }
 
+        [BurstCompile(FloatMode = FloatMode.Strict)]
         private static Shape Classify(ref TriangleBuffers buffers, ref SubMeshDescriptor part)
         {
             int triangles = part.indexCount / 3;
