@@ -5,10 +5,22 @@ float LeafCoverage(float4 sampleMask)
     return saturate(sampleMask.r - 2 * sampleMask.g - sampleMask.b);
 }
 
-float2 LeafGroup(float4 mask)
+float3 LeafGroup(float2 uv)
 {
+    float4 mask = SurfaceMask(uv);
     float leaf = LeafCoverage(mask);
-    return float2(leaf, mask.a * leaf);
+    return float3(1, mask.a, Luminance(FilterSource(uv).rgb)) * leaf;
+}
+
+// A depth step or shadow inside the canopy needs support across a wider patch.
+float CrownOverlap(float4 coverage, float4 luminance, SceneEdges edges, float shadowSide)
+{
+    float interior = smoothstep(2.0, 3.8, dot(coverage, 1.0));
+    float light = Luminance(edges.neighborhood);
+    float2 slope = CornerGradient(luminance - coverage * light);
+    float split = smoothstep(0.18, 1.15, dot(slope, edges.lightDirection) / (light + 0.025));
+    float fold = smoothstep(0.012, 0.085, abs(edges.silhouette)) * edges.coherence;
+    return interior * split * max(fold, shadowSide) * smoothstep(0.22, 0.72, edges.alignment);
 }
 
 float4 CrownSketch(float2 uv, float4 surface, float4 nearLeaf, float4 nearLight,
@@ -16,10 +28,10 @@ float4 CrownSketch(float2 uv, float4 surface, float4 nearLeaf, float4 nearLight,
 {
     // Compare the small outline with the shape of the whole spray around it.
     float2 r = _BlitTexture_TexelSize.xy * 5.5;
-    float2 a = LeafGroup(SurfaceMask(uv - r));
-    float2 b = LeafGroup(SurfaceMask(uv + float2(r.x, -r.y)));
-    float2 c = LeafGroup(SurfaceMask(uv + float2(-r.x, r.y)));
-    float2 d = LeafGroup(SurfaceMask(uv + r));
+    float3 a = LeafGroup(uv - r);
+    float3 b = LeafGroup(uv + float2(r.x, -r.y));
+    float3 c = LeafGroup(uv + float2(-r.x, r.y));
+    float3 d = LeafGroup(uv + r);
     float4 farLeaf = float4(a.x, b.x, c.x, d.x);
     float2 outer = CornerGradient(farLeaf);
     float2 inner = CornerGradient(nearLeaf);
@@ -39,10 +51,14 @@ float4 CrownSketch(float2 uv, float4 surface, float4 nearLeaf, float4 nearLight,
     seam = max(seam, breakLine * smoothstep(0.08, 0.38, length(broad)));
     float edge = max(rim, 0.70 * overlap);
     float weight = smoothstep(0.05, 0.70, pressure + 0.18 * edge);
-    // Let the outside contour carry the weight, with shorter accents under overlapping sprays.
-    float accent = max(seam, 0.55 * edges.stroke * edges.alignment) * _DetailStrength * (1.65 + shade);
+
+    float shadowSide = smoothstep(0.02, 0.14, edges.detail);
+    float overlapMark = CrownOverlap(farLeaf, float4(a.z, b.z, c.z, d.z), edges, shadowSide);
+    float accent = max(seam, 0.55 * edges.stroke * edges.alignment) * (1.65 + shade);
+    accent = saturate(_DetailStrength * max(accent, 2.25 * overlapMark));
+    shadow = max(shadow, accent * shadowSide * weight * 0.55 * _SurfaceStrengths.y);
     float ink = max(edge * (0.48 + 0.52 * weight), accent * weight);
-    float width = max(edge * (0.48 + 0.52 * pressure), accent * 0.46 * pressure);
+    float width = max(edge * (0.48 + 0.52 * pressure), accent * (0.22 + 0.42 * pressure));
     float perspective = rcp(1 + max(0, edges.distance - 12) * 0.024);
     return float4(ink * fade, width * perspective, shadow * fade, 0.25);
 }
