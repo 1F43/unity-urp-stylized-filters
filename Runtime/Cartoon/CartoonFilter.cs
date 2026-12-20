@@ -1,4 +1,4 @@
-// Builds the optional contour and wash textures, then composites the picture.
+// Builds the optional contour and wash textures, then composites and smooths the picture.
 
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
@@ -44,7 +44,11 @@ namespace StylizedFilters
                 if (sketch.IsValid()) paint.UseTexture(sketch);
                 if (wash.IsValid()) paint.UseTexture(wash);
             }
-            return result;
+            if (!sketch.IsValid()) return result;
+
+            var target = context.CreateTarget("Smooth sketch edges");
+            using var pass = context.Blit(result, target, material, material.FindPass("SmoothSketch"), "Smooth sketch edges");
+            return target;
 
             float Amount(int id) => settings.HasFloat(id) ? settings.GetFloat(id) : material.GetFloat(id);
         }

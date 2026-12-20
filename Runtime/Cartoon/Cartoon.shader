@@ -165,5 +165,46 @@ Shader "Unity URP Stylized Filters/Cartoon"
             #include "Sketch.hlsl"
             ENDHLSL
         }
+
+        Pass
+        {
+            Name "SmoothSketch"
+            ZWrite Off ZTest Always Cull Off
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment SmoothSketch
+            #pragma target 3.5
+
+            float4 SmoothSketch(Varyings input) : SV_Target
+            {
+                UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(input);
+                float2 uv = input.texcoord;
+                float2 pixel = _BlitTexture_TexelSize.xy;
+                float2 r = 0.5 * pixel;
+                float4 center = FilterSource(uv);
+                float3 a = FilterSource(uv - r).rgb;
+                float3 b = FilterSource(uv + float2(r.x, -r.y)).rgb;
+                float3 c = FilterSource(uv + float2(-r.x, r.y)).rgb;
+                float3 d = FilterSource(uv + r).rgb;
+                float3 mean = (a + b + c + d) * 0.25;
+                float2 slope = float2(Luminance(b + d - a - c), Luminance(c + d - a - b));
+                float scale = 0.025 + Luminance(mean);
+                float ripple = abs(Luminance(center.rgb - mean)) / scale;
+                float edge = length(slope) / scale;
+                float amount = smoothstep(0.13, 0.55, edge) * smoothstep(0.015, 0.13, ripple);
+                [branch] if (amount > 0)
+                {
+                    // Only blend along the edge. A short mark with no continuation stays sharp.
+                    float2 along = pixel * float2(-slope.y, slope.x) / max(0.0001, length(slope));
+                    float3 pair = 0.5 * (FilterSource(uv - along).rgb + FilterSource(uv + along).rgb);
+                    float jump = abs(Luminance(pair - mean)) / scale;
+                    float follow = smoothstep(0.12, 0.8, edge) * (1 - smoothstep(0.24, 0.9, jump));
+                    float blend = _Strength * _FilterWeight * amount * follow;
+                    center.rgb = lerp(center.rgb, pair, blend * 0.46);
+                }
+                return center;
+            }
+            ENDHLSL
+        }
     }
 }
