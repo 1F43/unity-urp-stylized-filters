@@ -18,6 +18,7 @@ Shader "Unity URP Stylized Filters/Cartoon"
         _ColoredInk ("Colored outlines", Range(0, 1)) = 0.9
         _Shading ("Cartoon shading", Range(0, 1)) = 0.85
         _BrightnessBoost ("Brightness boost", Range(0, 1.5)) = 0.35
+        _Watercolor ("Watercolor shading", Range(0, 1)) = 0.3
         _ShadowTint ("Shadow color", Color) = (0.21, 0.19, 0.29, 1)
         _Grain ("Paper grain", Range(0, 0.08)) = 0.006
     }
@@ -31,7 +32,7 @@ Shader "Unity URP Stylized Filters/Cartoon"
             float _Width, _Range, _Strength, _DepthThreshold;
             float _CreaseStrength, _DetailStrength, _Smoothing;
             float _Bands, _BandStrength, _Saturation, _Grain, _BrightnessBoost;
-            float _Shading, _ColoredInk, _NightAmount;
+            float _Shading, _ColoredInk, _Watercolor, _NightAmount;
             float4 _SurfaceStrengths;
         CBUFFER_END
         ENDHLSL
@@ -48,6 +49,7 @@ Shader "Unity URP Stylized Filters/Cartoon"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareDepthTexture.hlsl"
             #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/DeclareNormalsTexture.hlsl"
             #include "../Surfaces/SurfaceMask.hlsl"
+            #include "Watercolor.hlsl"
 
             float3 PaintedLight(float2 uv, float3 pigment)
             {
@@ -112,20 +114,22 @@ Shader "Unity URP Stylized Filters/Cartoon"
 
             float3 ApplyFilter(float2 uv, float3 source)
             {
-                if (_Strength + _Shading + _BrightnessBoost <= 0)
+                if (_Strength + _Shading + _BrightnessBoost + _Watercolor <= 0)
                     return source;
 
                 float grain = PaperGrain(uv);
                 float3 pigment = sqrt(max(0, source));
                 float3 paint = pigment;
-                [branch] if (_Shading > 0)
+                [branch] if (_Watercolor > 0)
+                    paint = lerp(paint, WatercolorWash(uv, pigment, _NightAmount), _Watercolor);
+                [branch] if (_Shading > 0 && _Watercolor < 1)
                 {
                     float2 r = _BlitTexture_TexelSize.xy;
                     float3 mean = (FilterSource(uv - r).rgb + FilterSource(uv + r).rgb
                                  + FilterSource(uv + float2(r.x, -r.y)).rgb
                                  + FilterSource(uv + float2(-r.x, r.y)).rgb) * 0.25;
                     float3 difference = source - mean;
-                    float smoothing = _Shading * _Smoothing / (1 + 42 * dot(difference, difference));
+                    float smoothing = _Shading * _Smoothing * (1 - _Watercolor) / (1 + 42 * dot(difference, difference));
                     paint = sqrt(max(0, lerp(paint * paint, mean, smoothing)));
                 }
                 if (_Shading + _BrightnessBoost > 0)
@@ -134,6 +138,18 @@ Shader "Unity URP Stylized Filters/Cartoon"
                     paint = DrawInk(uv, paint);
                 return paint * paint;
             }
+            ENDHLSL
+        }
+
+        Pass
+        {
+            Name "Watercolor"
+            ZWrite Off ZTest Always Cull Off
+            HLSLPROGRAM
+            #pragma vertex Vert
+            #pragma fragment WashFragment
+            #pragma target 3.5
+            #include "Watercolor.hlsl"
             ENDHLSL
         }
 

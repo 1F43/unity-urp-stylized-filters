@@ -39,6 +39,7 @@ Material:
     - _ColoredInk: 0.9
     - _Shading: 0.85
     - _BrightnessBoost: 0.35
+    - _Watercolor: 0.3
     m_Colors:
     - _Ink: {r: 0.061, g: 0.048, b: 0.115, a: 1}
     - _ShadowTint: {r: 0.21, g: 0.19, b: 0.29, a: 1}

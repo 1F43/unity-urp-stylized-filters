@@ -1,4 +1,4 @@
-// Builds the optional contour texture, then composites the picture.
+// Builds the optional contour and wash textures, then composites the picture.
 
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
@@ -12,7 +12,9 @@ namespace StylizedFilters
     {
         private static readonly int Strength = Shader.PropertyToID("_Strength");
         private static readonly int Shading = Shader.PropertyToID("_Shading");
+        private static readonly int Watercolor = Shader.PropertyToID("_Watercolor");
         private static readonly int Sketch = Shader.PropertyToID("_StylizedSketchMask");
+        private static readonly int Wash = Shader.PropertyToID("_StylizedWash");
         public static readonly int NightAmount = Shader.PropertyToID("_NightAmount");
 
         [SerializeField] private Material material;
@@ -33,12 +35,14 @@ namespace StylizedFilters
             bool outlines = Amount(Strength) > 0;
             var surfaces = outlines || Amount(Shading) > 0 ? context.Surfaces() : TextureHandle.nullHandle;
             var sketch = outlines ? RecordSketch(context, surfaces) : TextureHandle.nullHandle;
+            var wash = Amount(Watercolor) > 0 ? RecordWash(context) : TextureHandle.nullHandle;
             var result = context.CreateTarget("Paint and ink");
             using (var paint = context.Blit(context.Source, result, material, 0, "Paint and ink"))
             {
                 context.UseSceneInputs(paint);
                 if (surfaces.IsValid()) paint.UseTexture(surfaces);
                 if (sketch.IsValid()) paint.UseTexture(sketch);
+                if (wash.IsValid()) paint.UseTexture(wash);
             }
             return result;
 
@@ -55,6 +59,14 @@ namespace StylizedFilters
             pass.UseTexture(surfaces);
             pass.SetGlobalTextureAfterPass(sketch, Sketch);
             return sketch;
+        }
+
+        private TextureHandle RecordWash(FilterContext context)
+        {
+            var wash = context.CreateTarget("Watercolor washes");
+            using var pass = context.Blit(context.Source, wash, material, material.FindPass("Watercolor"), "Watercolor washes");
+            pass.SetGlobalTextureAfterPass(wash, Wash);
+            return wash;
         }
     }
 }
