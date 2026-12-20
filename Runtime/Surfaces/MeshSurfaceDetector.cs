@@ -70,7 +70,7 @@ namespace StylizedFilters
         {
             int triangles = part.indexCount / 3;
             int count = Mathf.Min(Samples, triangles);
-            int valid = 0, blades = 0, scattered = 0;
+            int valid = 0, blades = 0, scattered = 0, steep = 0;
             float variation = 0;
             Vector3 previous = default;
             float span = part.bounds.size.sqrMagnitude;
@@ -93,13 +93,18 @@ namespace StylizedFilters
                 if (rise * rise > 0.54f * longest && longest > 3.4f * area && Mathf.Abs(normal.y) < 0.65f)
                     blades++;
                 if (longest < span * 0.18f) scattered++;
+                if (Mathf.Abs(normal.y) < 0.8f) steep++;
             }
 
             // Parallel strips and solid, densely connected meshes are usually architecture or terrain.
             if (valid < 4 || variation < 0.08f * (valid - 1)) return Shape.Other;
             if (blades >= valid * 0.7f) return Shape.Blades;
+
+            // A folded leaf can share five vertices across four triangles.
+            // Require tilted faces too, so flat sprays of petals don't qualify.
+            bool folded = part.vertexCount >= triangles * 1.25f && steep >= 2;
             if (valid >= 8 && scattered >= valid * 0.7f && variation > valid * 0.13f &&
-                part.vertexCount >= triangles * 1.3f && part.bounds.size.y > 0.03f * Mathf.Sqrt(span))
+                (part.vertexCount >= triangles * 1.3f || folded) && part.bounds.size.y > 0.03f * Mathf.Sqrt(span))
                 return Shape.Leaves;
             return Shape.Other;
         }
