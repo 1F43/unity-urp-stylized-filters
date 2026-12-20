@@ -78,8 +78,12 @@ float4 SketchFragment(Varyings input) : SV_Target
     {
         float support = BarkCoverage(a) + BarkCoverage(b) + BarkCoverage(c) + BarkCoverage(d);
         float trunk = smoothstep(0.4, 1.96, support);
-        strength = silhouette * lerp(0.50, 1, trunk);
-        width = lerp(0.24, 1, depthWeight) * edges.coherence * lerp(0.13, 1, trunk);
+        // Branches can meet at the same depth. Keep a fine crease where their normals turn.
+        float joint = smoothstep(0.012, 0.16, edges.crease) * trunk * _CreaseStrength;
+        float rim = silhouette * lerp(0.50, 1, trunk);
+        float rimWidth = lerp(0.24, 1, depthWeight) * edges.coherence * lerp(0.13, 1, trunk);
+        strength = max(rim, joint);
+        width = joint > rim ? 0.55 * joint : rimWidth;
         material = 0.5;
     }
     else if (edges.sky > 0)
@@ -114,11 +118,11 @@ float4 SketchFragment(Varyings input) : SV_Target
         [branch] if (wood && edges.contrast > 0.035 && edges.alignment > 0.16)
         {
             float mark = BarkStroke(uv, edges);
-            mark *= edges.continuity * smoothstep(0.12, 0.52, pressure) * _DetailStrength * 1.7;
+            mark *= edges.continuity * smoothstep(0.12, 0.52, pressure) * saturate(_DetailStrength * 2);
             if (mark > strength)
             {
                 strength = mark;
-                width = 0.29 * pressure;
+                width = 0.34 * pressure;
             }
         }
     }
