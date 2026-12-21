@@ -51,17 +51,36 @@ Shader "Unity URP Stylized Filters/Cartoon"
             #include "../Surfaces/SurfaceMask.hlsl"
             #include "Watercolor.hlsl"
 
-            float3 PaintedLight(float2 uv, float3 pigment)
+            #include "Ink.hlsl"
+
+            float3 PaintedGrass(float3 pigment, float4 surface, float distance)
+            {
+                // Stretch the existing light and shade without cutting the field into bands.
+                float height = 2 * surface.g - 1;
+                float tips = smoothstep(0.52, 0.77, height) * (1 - smoothstep(7, 24, distance));
+                float value = Luminance(pigment);
+                float daylight = _Shading * (1 - _NightAmount) * smoothstep(0.10, 0.48, value);
+                float light = smoothstep(0.41, 0.74, value);
+                float3 tint = lerp(float3(-0.126, -0.08, -0.012), float3(0.045, 0.032, 0), light);
+                tint += float3(0.087, 0.062, 0.014) * tips;
+                if (HasGrassClump(surface))
+                {
+                    float tone = (surface.r - 0.5) * smoothstep(0.18, 0.62, height);
+                    tint += float3(0.40, 0.29, 0.11) * tone;
+                }
+                return pigment * (1 + tint * daylight);
+            }
+
+            float3 PaintedLight(float2 uv, float3 pigment, float4 surface)
             {
                 float depth = SampleSceneDepth(uv);
                 float distance = IsPerspectiveProjection() ? LinearEyeDepth(depth, _ZBufferParams) : LinearDepthToEyeDepth(depth);
                 float fade = 1 - smoothstep(_Range * 0.22, _Range, distance);
                 if (fade <= 0 || distance >= _ProjectionParams.z * 0.995) return pigment;
 
-                float4 surface = SurfaceMask(uv);
+                [branch] if (surface.g > 0 && surface.b == 0)
+                    return lerp(pigment, PaintedGrass(pigment, surface, distance), fade);
                 float crown = saturate(surface.r - 2 * surface.g - surface.b);
-                float tuft = saturate(4 * surface.g) * (1 - surface.b);
-                float vegetation = saturate(crown + tuft);
                 float3 normal = SampleSceneNormals(uv);
                 float facing = dot(normal, _MainLightPosition.xyz);
                 float direct = smoothstep(-0.12, 0.62, facing);
@@ -69,29 +88,28 @@ Shader "Unity URP Stylized Filters/Cartoon"
 
                 // Use the exposure of the bough instead of lighting every leaf as a separate plane.
                 float value = Luminance(pigment);
-                float light = lerp(direct, smoothstep(0.22, 0.64, value), tuft);
-                light = lerp(light, smoothstep(0.28, 0.72, surface.a), crown);
+                float light = lerp(direct, smoothstep(0.28, 0.72, surface.a), crown);
                 float form = (light - 0.5) * sun * (1 - surface.b);
                 float shape = form * lerp(0.038, 0.092, crown);
                 float level = (value + shape) * _Bands;
                 float band = floor(level) + smoothstep(0.28, 0.72, frac(level));
                 float delta = (band - level) / _Bands + shape;
                 float amount = _Shading * fade * smoothstep(0.03, 0.24, value) * (1 - _NightAmount * 0.82);
-                float3 color = pigment + delta * _BandStrength * amount * (1 - 0.32 * tuft);
+                float3 color = pigment + delta * _BandStrength * amount;
 
                 // Keep the cool darks, with yellow-green pigment on sunlit growth.
                 float green = smoothstep(0.01, 0.12, min(pigment.g - pigment.r + 0.04, pigment.g - pigment.b));
                 float lit = smoothstep(0.24, 0.64, value + form * 0.22);
                 float3 shade = float3(0.018, -0.03, 0.006);
                 float3 leaf = float3(0.058, 0.002, -0.028) * lerp(0.28, 1, crown);
-                color += lerp(shade, leaf, lit) * green * vegetation * amount * sun;
+                color += lerp(shade, leaf, lit) * green * crown * amount * sun;
                 return max(0, color);
             }
 
-            float3 CartoonShade(float2 uv, float3 pigment, float grain)
+            float3 CartoonShade(float2 uv, float3 pigment, float grain, float4 surface)
             {
                 [branch] if (_Shading > 0)
-                    pigment = PaintedLight(uv, pigment);
+                    pigment = PaintedLight(uv, pigment, surface);
                 float tone = Luminance(pigment);
 
                 float shade = saturate(1 - tone);
@@ -110,8 +128,6 @@ Shader "Unity URP Stylized Filters/Cartoon"
                 return frac((p.x + p.y) * p.z) - 0.5;
             }
 
-            #include "Ink.hlsl"
-
             float3 ApplyFilter(float2 uv, float3 source)
             {
                 if (_Strength + _Shading + _BrightnessBoost + _Watercolor <= 0)
@@ -121,8 +137,11 @@ Shader "Unity URP Stylized Filters/Cartoon"
                 float3 pigment = sqrt(max(0, source));
                 float3 paint = pigment;
                 [branch] if (_Watercolor > 0)
-                    paint = lerp(paint, WatercolorWash(uv, pigment, _NightAmount), _Watercolor);
-                [branch] if (_Shading > 0 && _Watercolor < 1)
+                float4 surface = 0;
+                if (_Shading + _Strength > 0) surface = SurfaceMask(uv);
+                bool blades = surface.g > 0 && surface.b == 0;
+                    paint = lerp(paint, WatercolorWash(uv, pigment, _NightAmount), _Watercolor * (blades ? 0.35 : 1));
+                [branch] if (_Shading > 0 && _Watercolor < 1 && !blades)
                 {
                     float2 r = _BlitTexture_TexelSize.xy;
                     float3 mean = (FilterSource(uv - r).rgb + FilterSource(uv + r).rgb
@@ -133,7 +152,7 @@ Shader "Unity URP Stylized Filters/Cartoon"
                     paint = sqrt(max(0, lerp(paint * paint, mean, smoothing)));
                 }
                 if (_Shading + _BrightnessBoost > 0)
-                    paint = CartoonShade(uv, paint, grain);
+                    paint = CartoonShade(uv, paint, grain, surface);
                 [branch] if (_Strength > 0)
                     paint = DrawInk(uv, paint);
                 return paint * paint;
