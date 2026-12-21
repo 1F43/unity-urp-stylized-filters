@@ -44,7 +44,7 @@ float4 SketchFragment(Varyings input) : SV_Target
 
     float3 source = FilterSource(uv).rgb;
     SceneEdges edges = MeasureEdges(uv, source, 1);
-    float fade = 1 - smoothstep(0.32 * _Range, _Range, edges.distance);
+    float fade = 1 - smoothstep(0.55 * _Range, _Range, edges.distance);
     float silhouette = smoothstep(_DepthThreshold, _DepthThreshold * 3, edges.silhouette) * edges.coherence;
     float crease = smoothstep(0.055, 0.26, edges.crease) * edges.continuity * _CreaseStrength;
     float depthWeight = smoothstep(0.025, 0.55, edges.silhouette);
@@ -127,10 +127,10 @@ float4 SketchFragment(Varyings input) : SV_Target
         }
     }
     if (surface.z > 0.5)
-        fade = 1 - smoothstep(0.32 * _Range, _Range, distance);
+        fade = 1 - smoothstep(0.55 * _Range, _Range, distance);
     if (material == 0.5) strength *= _SurfaceStrengths.z;
     if (material == 0.75) strength *= _SurfaceStrengths.w;
-    float perspective = rcp(1 + max(0, distance - 12) * 0.016);
+    float perspective = rsqrt(1 + max(0, distance - 12) * 0.016);
     float moon = smoothstep(0.04, 0.18, -edges.detail) * strength * fade;
     return float4(strength * fade, width * perspective, moon, material);
 }

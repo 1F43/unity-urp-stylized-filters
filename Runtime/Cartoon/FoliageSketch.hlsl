@@ -59,6 +59,6 @@ float4 CrownSketch(float2 uv, float4 surface, float4 nearLeaf, float4 nearLight,
     shadow = max(shadow, accent * shadowSide * weight * 0.55 * _SurfaceStrengths.y);
     float ink = max(edge * (0.48 + 0.52 * weight), accent * weight);
     float width = max(edge * (0.48 + 0.52 * pressure), accent * (0.22 + 0.42 * pressure));
-    float perspective = rcp(1 + max(0, edges.distance - 12) * 0.024);
+    float perspective = rsqrt(1 + max(0, edges.distance - 12) * 0.024);
     return float4(ink * fade, width * perspective, shadow * fade, 0.25);
 }
