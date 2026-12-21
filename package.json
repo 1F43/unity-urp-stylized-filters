@@ -1,6 +1,7 @@
 {
   "name": "com.stylized-filters.unity-urp",
   "version": "0.1.0",
+  "license": "MIT",
   "displayName": "Unity URP Stylized Filters",
   "description": "Stackable camera filters and surface-aware strokes for the Universal Render Pipeline.",
   "unity": "6000.7",

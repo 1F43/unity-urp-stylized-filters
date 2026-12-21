@@ -1,10 +1,16 @@
 # Unity URP Stylized Filters
 
-A small framework for creating and stacking custom post-processing filters in Unity URP. Each camera runs its own list of filters, passing the result of one to the next.
+A small framework for creating and stacking post-processing filters in Unity URP.
 
-![A waterfall beneath a mountain, framed by trees and grass. Cartoon adds painted shading and fine outlines to the scene on the right.](Screenshots~/cartoon-comparison.jpg)
+The inspiration came from *inZOI*’s filter system, which lets you switch the look of the whole game on the fly. I started with Cartoon, then built a shared base to see how different filters would look layered together.
 
-*Original (left) and the inZOI-inspired Cartoon filter (right).*
+*Original (left) and Cartoon (right).*
+
+![A waterfall beneath a mountain, framed by trees and grass. Cartoon adds painted shading and fine outlines to the scene on the right.](assets/screenshots/cartoon-comparison.webp)
+
+![Desert oasis with a flowering cactus, palms and red hills, before and after applying Cartoon.](assets/screenshots/cartoon-desert-oasis.webp)
+
+![Snowland at dusk with snowy pines framing a pond and mountain ridge, before and after applying Cartoon.](assets/screenshots/cartoon-snowland-pines.webp)
 
 ## Creating filters
 
