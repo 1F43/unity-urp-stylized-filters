@@ -41,9 +41,9 @@ float3 ColoredInk(float2 origin, float kind, float pressure, float rim)
     tint = lerp(tint, -chroma * 1.35, crossover);
     tint -= Luminance(tint);
 
-    float contrast = max(0.12, value * 0.40) + 0.046 * pressure - 0.038 * edge;
-    float shade = max(value * 0.34, value - contrast);
-    float highlight = value + (0.15 + 0.035 * pressure - 0.024 * edge) * lerp(1, 0.65, _NightAmount);
+    float contrast = max(0.17, value * 0.62) + 0.065 * pressure - 0.045 * edge;
+    float shade = max(value * 0.22, value - contrast);
+    float highlight = value + (0.22 + 0.05 * pressure - 0.03 * edge) * lerp(1, 0.65, _NightAmount);
     float tone = lerp(shade, highlight, shadow);
     float saturation = min(1.32, tone * 1.65 / max(0.08, value));
     float3 ink = saturate(tone + tint * saturation);
@@ -59,7 +59,7 @@ float StrokeSigma(float width)
 
 float StrokeWidth(float pressure)
 {
-    return lerp(0.54, _Width, pressure);
+    return lerp(0.77, _Width, sqrt(saturate(pressure)));
 }
 
 float StrokeFalloff(float distanceSquared, float sigma)
@@ -106,7 +106,8 @@ float3 DrawContour(float2 uv, float3 paint, float4 center)
         ink = lerp(ink, ColoredInk(origin, SketchAt(origin).a, mean.z, rim), _ColoredInk);
     }
     float pressure = saturate(stroke.z / stroke.w);
-    float weight = (1 - exp2(-1.95 * stroke.w)) * _Strength * lerp(0.79, 1, pressure);
+    // Give narrow strokes a solid core while retaining their soft outer edge.
+    float weight = (1 - exp2(-3.5 * stroke.w)) * _Strength * lerp(0.92, 1, pressure);
     float moon = canopy ? 0 : detail * _Shading * _NightAmount * _DetailStrength * _Strength;
     return lerp(paint, ink, weight) + float3(0.12, 0.16, 0.22) * moon;
 }

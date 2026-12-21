@@ -112,8 +112,8 @@ float4 SketchFragment(Varyings input) : SV_Target
         float pressure = StrokePressure(uv, sqrt(max(0, Luminance(source))), contrast);
         float contour = smoothstep(0.2, 0.9, silhouette);
         pressure = lerp(pressure, max(pressure, 0.68), contour);
-        strength *= smoothstep(0.18, 0.57, pressure);
-        width *= smoothstep(0.20, 0.90, pressure);
+        strength *= smoothstep(0.12, 0.48, pressure);
+        width *= smoothstep(0.12, 0.80, pressure);
 
         [branch] if (wood && edges.contrast > 0.035 && edges.alignment > 0.16)
         {
