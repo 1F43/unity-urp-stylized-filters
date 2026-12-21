@@ -86,7 +86,7 @@ float3 DrawContour(float2 uv, float3 paint, float4 center)
             float width = StrokeWidth(tap.g);
             float sigma = StrokeSigma(width);
             float footprint = StrokeFalloff(dist2, sigma) * (1 - smoothstep(8, 16, float(dist2)));
-            float amount = tap.a == 1 ? 0 : tap.r * saturate(width) * footprint * (0.39894 / sigma);
+            float amount = tap.a > 0.9 ? 0 : tap.r * saturate(width) * footprint * (0.39894 / sigma);
             stroke += amount * float4(delta, tap.g, 1);
             if (dist2 <= 2 && abs(center.a - tap.a) < 0.01)
                 shade += exp2(-float(dist2)) * float2(tap.b, 1);
@@ -112,48 +112,96 @@ float3 DrawContour(float2 uv, float3 paint, float4 center)
     return lerp(paint, ink, weight) + float3(0.12, 0.16, 0.22) * moon;
 }
 
-float GrassMass(float2 uv)
+float2 TipStroke(float4 surface, float height)
+{
+    float taper = smoothstep(0.44, 0.71, height) * (1 - smoothstep(0.83, 1, height));
+    float distance = (1 - surface.a) * (8 / 0.44);
+    float width = lerp(0.5, _Width, 0.72 * taper);
+    float mark = (1 - smoothstep(width - 0.5, width + 0.5, distance)) * taper;
+    // Sunlit clumps get a short bright stroke in place of dark ink.
+    float light = smoothstep(0.59, 0.79, surface.r);
+    return mark * float2(1 - light, light);
+}
+
+float2 GrassRow(float2 uv, float2 fallback)
+{
+    float4 row = SAMPLE_TEXTURE2D_X_LOD(_StylizedSketchMask, sampler_LinearClamp, uv, 0);
+    return row.a > 0.99 ? row.rg : fallback;
+}
+
+float GrassCrest(float2 uv, float2 center)
+{
+    float2 mean = 0.12 * center;
+    float rise = 0;
+    float bend = 0;
+    [unroll] for (int i = 0; i < 4; ++i)
+    {
+        float y = GrassOffset[i];
+        float2 offset = float2(0, y * _BlitTexture_TexelSize.y);
+        float2 a = GrassRow(uv - offset, center);
+        float2 b = GrassRow(uv + offset, center);
+        mean += (a + b) * GrassWeight[i];
+        rise += (b.r - a.r) * GrassWeight[i] * y;
+        bend += (a.r + b.r - 2 * center.r) * GrassWeight[i] * y * y;
+    }
+
+    // Locate the steepest part of a light transition. A fixed brightness cutoff
+    // would draw a closed ring around every darker patch in the meadow.
+    const float variance = dot(GrassWeight * GrassOffset, 2 * GrassOffset);
+    float curvature = bend - (mean.r - center.r) * variance;
+    float across = (mean.g - 0.5) / 0.40;
+    float slope = max(0.001, length(float2(across, rise)));
+    float lean = abs(across) / slope;
+    float pressure = smoothstep(0.012, 0.068, rise) * smoothstep(0.20, 0.65, rise / slope);
+    pressure *= lerp(0.32, 1, smoothstep(0.03, 0.35, lean));
+    float distance = abs(curvature) / max(0.001, abs(rise));
+    float width = 0.5 * StrokeWidth(pressure);
+    return pressure * (1 - smoothstep(width - 0.55, width + 0.55, distance));
+}
+
+float2 ClumpInk(float2 uv)
 {
     float4 tap = SAMPLE_TEXTURE2D_X_LOD(_StylizedSketchMask, sampler_LinearClamp, uv, 0);
-    return tap.r * smoothstep(0.80, 0.99, tap.a);
+    return abs(tap.a - 0.94) < 0.02 ? 2 * tap.rg - 1 : 0;
 }
 
-float3 DrawGrass(float2 uv, float3 paint, float4 center)
+// Nearby edges pointing the same way reinforce each other. Opposite sides
+// of a thin blade cancel out, leaving the outer sweep of the clump.
+float ClumpStroke(float2 uv, float2 center, float light)
 {
-    if (center.b == 0) return paint;
-    float2 x = float2(_BlitTexture_TexelSize.x, 0) * 1.75;
-    float2 y = float2(0, _BlitTexture_TexelSize.y) * 1.75;
-    float4 sides = float4(GrassMass(uv - x), GrassMass(uv + x), GrassMass(uv - y), GrassMass(uv + y));
-    float4 corners = float4(GrassMass(uv - x - y), GrassMass(uv + x - y),
-                            GrassMass(uv - x + y), GrassMass(uv + x + y));
-    float mass = (4 * center.r + dot(sides, 2) + dot(corners, 1)) / 16;
-    float2 diagonal = float2(corners.y + corners.w - corners.x - corners.z,
-                             corners.z + corners.w - corners.x - corners.y);
-    // A tuft boundary continues across both diagonals. A narrow, isolated tip rarely does.
-    float2 across = sides.yw - sides.xz;
-    float slope = length(2 * across + diagonal) * 0.25;
-    float continuity = smoothstep(0.03, 0.48, dot(across, diagonal));
-    float support = smoothstep(0.11, 0.55, slope) * lerp(0.24, 0.88, continuity);
-    float pressure = support * (1 - 0.42 * center.g);
-    float offset = abs(mass - 0.38) * 3.5 / max(0.19, slope);
-    float sigma = StrokeSigma(StrokeWidth(pressure));
-    float lineWeight = StrokeFalloff(offset * offset, sigma) * support * 0.86;
-
-    float tuft = smoothstep(0.22, 0.67, mass);
-    float shade = 1 - smoothstep(0.13, 0.68, center.g);
-    float tip = smoothstep(0.48, 1, center.g);
-    float3 ink = paint * lerp(float3(0.31, 0.42, 0.47), float3(0.41, 0.57, 0.66), _ColoredInk);
-    float3 glint = paint * float3(0.46, 0.38, 0.21) * (1 - saturate(paint));
-    float3 body = paint + tuft * (glint * tip - paint * float3(0.44, 0.34, 0.19) * shade);
-    return lerp(paint, lerp(body, ink, lineWeight), center.b * _Strength);
+    float2 r = _BlitTexture_TexelSize.xy * 0.72;
+    float2 s = float2(r.x, -r.y);
+    float2 neighbors = ClumpInk(uv + r) + ClumpInk(uv - r) + ClumpInk(uv + s) + ClumpInk(uv - s);
+    float2 edge = (2 * center - 1) * 0.16 + neighbors * 0.21;
+    // Let the line break on one side of a tip. Share the bias across the tuft.
+    float bias = 1 - 2 * smoothstep(0.38, 0.62, light);
+    float side = smoothstep(-0.22, 0.22, edge.x * bias);
+    return smoothstep(0.065, 0.50, length(edge)) * lerp(0.46, 1, side);
 }
 
-float3 DrawInk(float2 uv, float3 paint)
+float3 DrawGrass(float2 uv, float3 paint, float4 stroke, float4 surface)
+{
+    if (stroke.b == 0) return paint;
+    float height = 2 * surface.g - 1;
+    float2 marks = 0;
+    [branch] if (HasGrassClump(surface))
+    {
+        marks = TipStroke(surface, height);
+        marks.x = max(marks.x, ClumpStroke(uv, stroke.rg, surface.r));
+    }
+    else
+        marks.x = GrassCrest(uv, stroke.rg);
+    float3 ink = paint * lerp(float3(0.20, 0.23, 0.28), float3(0.25, 0.39, 0.51), _ColoredInk);
+    float3 glint = paint * float3(0.62, 0.47, 0.22) * (1 - saturate(paint));
+    return paint + ((ink - paint) * marks.x + glint * marks.y) * stroke.b * _Strength;
+}
+
+float3 DrawInk(float2 uv, float3 paint, float4 surface)
 {
     float4 center = SketchAt(uv);
     float3 result = paint;
-    [branch] if (center.a == 1)
-        result = DrawGrass(uv, paint, center);
+    [branch] if (center.a > 0.9)
+        result = DrawGrass(uv, paint, center, surface);
     else
         result = DrawContour(uv, paint, center);
     return result;

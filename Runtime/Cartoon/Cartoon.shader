@@ -35,6 +35,9 @@ Shader "Unity URP Stylized Filters/Cartoon"
             float _Shading, _ColoredInk, _Watercolor, _NightAmount;
             float4 _SurfaceStrengths;
         CBUFFER_END
+        // Paired bilinear samples for the separable grass contour guide.
+        static const float4 GrassOffset = float4(1.47, 3.42, 5.38, 7.34);
+        static const float4 GrassWeight = float4(0.212, 0.139, 0.066, 0.023);
         ENDHLSL
 
         Pass
@@ -134,12 +137,12 @@ Shader "Unity URP Stylized Filters/Cartoon"
                     return source;
 
                 float grain = PaperGrain(uv);
-                float3 pigment = sqrt(max(0, source));
-                float3 paint = pigment;
-                [branch] if (_Watercolor > 0)
                 float4 surface = 0;
                 if (_Shading + _Strength > 0) surface = SurfaceMask(uv);
                 bool blades = surface.g > 0 && surface.b == 0;
+                float3 pigment = sqrt(max(0, source));
+                float3 paint = pigment;
+                [branch] if (_Watercolor > 0)
                     paint = lerp(paint, WatercolorWash(uv, pigment, _NightAmount), _Watercolor * (blades ? 0.35 : 1));
                 [branch] if (_Shading > 0 && _Watercolor < 1 && !blades)
                 {
@@ -154,7 +157,7 @@ Shader "Unity URP Stylized Filters/Cartoon"
                 if (_Shading + _BrightnessBoost > 0)
                     paint = CartoonShade(uv, paint, grain, surface);
                 [branch] if (_Strength > 0)
-                    paint = DrawInk(uv, paint);
+                    paint = DrawInk(uv, paint, surface);
                 return paint * paint;
             }
             ENDHLSL

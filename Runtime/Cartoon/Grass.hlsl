@@ -1,73 +1,75 @@
-// Groups nearby blades and follows the light across distant grass.
+// Build a continuous guide across overlapping blades, without filtering the rendered color.
 
-float TuftMask(float2 uv)
+float ClumpSignal(float2 uv, float4 surface)
 {
-    float4 mask = SurfaceMask(uv);
-    return mask.r * smoothstep(0.25, 0.69, mask.g) * (1 - mask.b);
+    // Let the lighting carry the outline as the mesh gives way to distant turf.
+    float value = sqrt(saturate(Luminance(FilterSource(uv).rgb)));
+    float tips = surface.g >= 0.49 ? 2 * surface.g - 1.55 : 0;
+    return saturate(value + 0.16 * tips);
 }
 
-float GrassLight(float2 uv, float fallback)
+float GrassSample(float2 uv, float fallback)
 {
-    float4 surface = SurfaceMask(uv);
-    float grass = saturate(4 * surface.g) * (1 - surface.b);
-    return lerp(fallback, Luminance(FilterSource(uv).rgb), grass);
+    float4 tap = SurfaceMask(uv);
+    return tap.g > 0 && tap.b == 0 ? ClumpSignal(uv, tap) : fallback;
 }
 
-float3 DistantGrass(float2 uv)
+float ClumpBoundary(float2 uv, float light, float height)
 {
-    // Compare a group of blades to the surrounding meadow, excluding other materials.
-    float2 pixel = _BlitTexture_TexelSize.xy;
-    float2 x = float2(pixel.x, 0);
-    float2 y = float2(0, pixel.y);
-    float center = Luminance(FilterSource(uv).rgb);
-    float2 r = 1.5 * pixel;
-    float4 close = float4(GrassLight(uv - r, center), GrassLight(uv + float2(r.x, -r.y), center),
-                          GrassLight(uv + float2(-r.x, r.y), center), GrassLight(uv + r, center));
-    float group = (center + dot(close, 1)) * 0.2;
-    float4 field = float4(GrassLight(uv - x * 6.5, group), GrassLight(uv + x * 6.5, group),
-                          GrassLight(uv - y * 6.5, group), GrassLight(uv + y * 6.5, group));
-    float average = dot(field, 0.25);
-    float scale = rcp(0.055 + 0.5 * (average + group));
-    float shade = (average - group) * scale;
-    float2 slope = (field.yw - field.xz) * scale;
-    float agreement = smoothstep(0, 0.045, dot(slope, CornerGradient(close) * scale));
-    float mass = smoothstep(-0.15, 0.24, shade);
-    float light = 1 - smoothstep(-0.20, 0.20, shade);
-    // A dark spot surrounded by brighter grass has depth but no shared edge.
-    float edge = smoothstep(0.05, 0.38, length(slope) - 1.25 * abs(shade));
-    float pressure = edge * smoothstep(-0.13, 0.025, shade) * (0.17 + 0.50 * agreement);
-    return float3(mass, light, pressure);
+    float4 tap = SurfaceMask(uv);
+    // A tuft can end against shorter grass or bare ground of the same color.
+    // Trace the upper side of that overlap, even when both clumps are sunlit.
+    float otherHeight = saturate(2 * tap.g - 1);
+    float overlap = smoothstep(0.22, 0.64, height - otherHeight);
+    float shade = HasGrassClump(tap) ? tap.r - light : 0;
+    return max(smoothstep(0.10, 0.42, shade), overlap * (0.72 - 0.46 * light));
 }
 
-float2 NearbyTufts(float2 uv, float4 surface, float height)
+float2 ClumpEdge(float2 uv, float light, float height)
 {
-    float2 x = float2(_BlitTexture_TexelSize.x, 0) * 1.5;
-    float2 y = float2(0, _BlitTexture_TexelSize.y) * 1.5;
-    float sides = TuftMask(uv - x) + TuftMask(uv + x) + TuftMask(uv - y) + TuftMask(uv + y);
-    float corners = TuftMask(uv - x - y) + TuftMask(uv + x - y)
-                  + TuftMask(uv - x + y) + TuftMask(uv + x + y);
-    float mass = (surface.r + sides + corners) / 9;
-    float face = smoothstep(0.06, 0.45, surface.a);
-    float light = 0.72 * face + 0.28 * smoothstep(0.62, 0.96, height);
-    return float2(mass, light);
+    float width = lerp(0.85, _Width, saturate(1.04 - light * 0.52));
+    // Straddle pixel rows so a fine diagonal has continuous coverage.
+    float2 x = _BlitTexture_TexelSize.xy * float2(width, 0.5);
+    float2 y = _BlitTexture_TexelSize.xy * float2(-0.5, width);
+    float2 a = float2(ClumpBoundary(uv - x, light, height), ClumpBoundary(uv - y, light, height));
+    float2 b = float2(ClumpBoundary(uv + x, light, height), ClumpBoundary(uv + y, light, height));
+    // Preserve the direction until the ink pass can merge adjacent edges.
+    return a - b;
 }
 
 float4 GrassSketch(float2 uv, float4 surface)
 {
     float distance = EyeDistance(uv);
     float fade = 1 - smoothstep(_Range * 0.5, _Range, distance);
-    float blend = smoothstep(7, 25, distance);
-    bool turf = surface.g < 0.49;
+    if (fade <= 0) return float4(0.5, 0.5, 0, 1);
+
+    [branch] if (HasGrassClump(surface))
+    {
+        float height = 2 * surface.g - 1;
+        float upper = smoothstep(0.20, 0.48, height);
+        float pressure = upper * (1 - 0.20 * smoothstep(9, 68, distance));
+        // Keep these pixels out of the row averages used for plain turf.
+        return float4(0.5 + 0.5 * ClumpEdge(uv, surface.r, height), pressure * fade, 0.94);
+    }
+
+    // The sketch pass integrates across each row. Ink finishes the columns.
+    float center = ClumpSignal(uv, surface);
+    float mean = center * 0.12;
+    float slope = 0;
+    [unroll] for (int i = 0; i < 4; ++i)
+    {
+        float2 offset = float2(GrassOffset[i] * _BlitTexture_TexelSize.x, 0);
+        float left = GrassSample(uv - offset, center);
+        float right = GrassSample(uv + offset, center);
+        mean += (right + left) * GrassWeight[i];
+        slope += (right - left) * GrassWeight[i] * GrassOffset[i];
+    }
+    // Fade the root exclusion as blades become subpixel, keeping the actual foot clear.
     float height = 2 * surface.g - 1;
-    if (fade <= 0 || (!turf && height < 0.31 && blend <= 0)) return float4(0, 0, 0, 1);
-
-    float3 strokes = float3(0, 0, 1);
-    [branch] if (blend < 1 && !turf)
-        strokes.xy = NearbyTufts(uv, surface, height);
-    [branch] if (blend > 0)
-        strokes = lerp(strokes, DistantGrass(uv), blend);
-
-    // Distant turf uses the low green range. Mesh grass keeps its roots clear at every distance.
-    float coverage = turf ? saturate(surface.g * 4) : smoothstep(0.51, 0.65, height);
-    return float4(strokes.xy, coverage * fade * strokes.z, 1);
+    float upper = smoothstep(0.1, 0.38, height);
+    float distant = smoothstep(6, 23, distance);
+    float coverage = surface.g < 0.49 ? saturate(surface.g * 4) :
+        lerp(upper, smoothstep(0.01, 0.11, height), distant);
+    coverage *= 1 - 0.15 * smoothstep(25, 100, distance);
+    return float4(mean, 0.5 + slope * 0.40, coverage * fade, 1);
 }
